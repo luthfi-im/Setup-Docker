@@ -1,334 +1,185 @@
-# Setup Docker untuk Project UAS (Laravel)
+# WEB PROGRAMMING
 
-Setup ini dipakai untuk menjalankan project **Laravel** tanpa perlu install PHP, Composer, Node.js, database, dan Redis satu per satu di laptop. Semuanya jalan di dalam container Docker.
+## Local Web Development Environment with Docker
 
-## Isi Setup
+This repository provides a flexible, container-based local development environment using Docker Compose. It's designed
+to replace tools like XAMPP, offering Nginx, PHP-FPM, Redis, and your choice of either MySQL or PostgreSQL for your
+projects.
 
-| Service | Container | Fungsi | Port |
-|---|---|---|---|
-| Nginx | `nginx` | Web server | `80` |
-| PHP-FPM 8.4 | `fpm` | Menjalankan PHP / Laravel (+ Xdebug) | `9000` |
-| PostgreSQL 14 **atau** MySQL 8.0 | `postgres` / `mysql` | Database (pilih salah satu) | `5432` / `3306` |
-| Redis | `redis` | Cache / session / queue | `6379` |
-| Composer 2 | `composer` | Tool untuk install package PHP (jalan sekali pakai) | - |
-| Node (npm) | `npm` | Tool untuk frontend / Vite (jalan sekali pakai) | - |
+## Prerequisites
 
-Ekstensi PHP yang sudah terpasang: `bcmath`, `pdo_mysql`, `pdo_pgsql`, `pgsql`, `pdo_dblib`, `xdebug`.
+Before you begin, ensure you have the following installed on your system:
 
-## Struktur Folder
+- **Docker Engine**
+- **Docker Compose**
+- **Git**
 
-```
-Setup-Docker/
-├── .env                          # Konfigurasi Docker (pilih DB, user, password)
-├── docker-compose.yml            # Service utama (nginx, php, redis, composer, npm)
-├── docker-compose.mysql.yml      # Service database MySQL
-├── docker-compose.postgres.yml   # Service database PostgreSQL
-├── nginx/
-│   └── default.conf              # Konfigurasi Nginx
-├── php-fpm/
-│   ├── Dockerfile                # Image PHP + ekstensi
-│   ├── php.ini
-│   └── www.conf
-├── www/
-│   └── app/                      # <-- PROJECT LARAVEL TARUH DI SINI
-├── db-data/                      # (otomatis dibuat) data database
-└── redis-data/                   # (otomatis dibuat) data redis
-```
+_For Windows users, it is highly recommended to use Docker Desktop with the WSL2 backend for the best performance._
 
-> **Penting:** Nginx membaca project dari `www/app/public`. Jadi isi project Laravel (folder `app`, `public`, `routes`, `artisan`, dll.) harus berada langsung di dalam `www/app/`, **bukan** `www/` dan bukan `www/app/nama-project/`.
+## 🚀 Getting Started
 
----
+Setting up your environment is straightforward.
 
-## 1. Prasyarat
+1. **Clone the Repository**
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows / Mac) atau Docker Engine + Docker Compose v2 (Linux)
-- Docker sudah dalam keadaan **running**
-- Cek dengan:
-  ```bash
-  docker --version
-  docker compose version
-  ```
-- Pastikan port **80, 5432 (atau 3306), 6379, 9000** tidak sedang dipakai aplikasi lain (XAMPP, Laragon, PostgreSQL lokal, dll.). Matikan dulu kalau ada.
+   First, clone this repository to your local machine.
 
----
+   ```bash
+   git clone <your-repository-url>
+   cd <repository-folder>
+   ```
 
-## 2. Memilih Database
+2. **Configure Your Environment**
 
-Buka file `.env` di folder root setup, lalu ubah baris `DB`:
+   The entire setup is controlled by an environment file.
+   - Open the `.env` file and choose your database by setting the `DB` variable to either `mysql` or `postgres`.
 
-```env
-# Pakai PostgreSQL
-DB=postgres
+     ```dotenv
+     # Choose your database by setting DB to 'mysql' or 'postgres'
+     DB=postgres
 
-# ATAU pakai MySQL
-DB=mysql
-```
+     # This line automatically loads the correct docker-compose file. Do not change it.
+     COMPOSE_FILE=docker-compose.yml:docker-compose.${DB}.yml
 
-Konfigurasi bawaan database:
+     # --- Project & Database Credentials ---
+     PROJECT_DIR=/var/www/html/
 
-| | PostgreSQL | MySQL |
-|---|---|---|
-| Nama database | `local_db` | `local_db` |
-| Username | `postgres` | `admin` |
-| Password | `postgres` | `admin` |
-| Password root | - | `root` |
+     MYSQL_DATABASE=local_db
+     MYSQL_USER=user
+     MYSQL_PASSWORD=password
+     MYSQL_ROOT_PASSWORD=root
 
-Username dan password boleh kamu ganti di `.env` sebelum menjalankan container pertama kali.
+     POSTGRES_DB=local_db
+     POSTGRES_USER=user
+     POSTGRES_PASSWORD=password
+     ```
 
----
+3. **Place Your Project Files**
 
-## 3. Menyiapkan Project Laravel
+   Add your web application's code into the `./www` directory. This folder is synced with the Nginx and PHP containers.
 
-Pilih salah satu.
+## 🏗️ Installing Laravel
 
-### A. Sudah punya project Laravel (clone dari Git / dari kelompok)
+Follow these steps to install a fresh Laravel project into this environment.
 
-Taruh isinya di `www/app/`:
+### 1. Create the Project
+
+Install Laravel into a subdirectory named `app` using the specific working directory flag.
 
 ```bash
-git clone <url-repo-project> www/app
+docker-compose run --rm -w /var/www/html composer create-project laravel/laravel app
 ```
 
-Atau salin manual semua file project ke dalam `www/app/`.
+### 2. Update Nginx Configuration
 
-### B. Mulai project baru dari nol
+Point the web server to Laravel's public folder.
 
-Setelah container dijalankan (langkah 4), jalankan:
+1. Open `nginx/default.conf`.
+2. Update the `root` directive:
+   ```nginx
+   root /var/www/html/app/public;
+   ```
+3. Restart `nginx` to apply changes:
+   ```bash
+   docker-compose restart nginx
+   ```
+
+### 3. Set Permissions
+
+Grant the web server permission to write to Laravel's storage directories.
 
 ```bash
-docker compose run --rm -w /var/www/html composer create-project laravel/laravel app
+docker-compose exec php_fpm chown -R www-data:www-data /var/www/html/app/storage /var/www/html/app/bootstrap/cache
 ```
 
-> **Catatan:** Opsi `-w` menentukan folder kerja di dalam container. `/var/www/html` adalah isi folder `www/` di laptop kamu, dan `/var/www/html/app` adalah folder `www/app/`. Kalau di laptop kamu masih memakai Docker versi lama, perintahnya bisa ditulis `docker-compose` (pakai tanda hubung) dengan hasil yang sama.
+### 4. Run Migrations
 
----
-
-## 4. Menjalankan Container
-
-Dari folder root setup (yang ada `docker-compose.yml`):
+Update your Laravel `.env` with the Docker service credentials, then run the migration:
 
 ```bash
-docker compose up -d --build
+docker-compose exec php_fpm php /var/www/html/app/artisan migrate
 ```
 
-- `--build` diperlukan saat **pertama kali** (atau setelah Dockerfile berubah). Proses pertama bisa memakan waktu beberapa menit karena download image dan compile Xdebug.
-- Cek semua container sudah jalan:
-  ```bash
-  docker compose ps
-  ```
-  Harus ada: `nginx`, `fpm`, `redis`, dan `postgres` **atau** `mysql`.
+## ⚙️ Usage
 
----
+All commands should be run from the root of the project directory.
 
-## 5. Setup Project Laravel
+### Starting the Environment
 
-Semua perintah dijalankan dari **folder root setup**, bukan dari dalam `www/app`.
-
-### 5.1 Install dependency PHP (Composer)
+This command builds the images (if they don't exist) and starts all the necessary containers in the background.
 
 ```bash
-docker compose run --rm -w /var/www/html/app composer install
+docker-compose up -d --build
 ```
 
-### 5.2 Siapkan file `.env` Laravel
+### Stopping the Environment
 
-File ini **berbeda** dengan `.env` Docker. Lokasinya di `www/app/.env`.
+This command stops the running containers without removing them. Your data will remain safe.
 
 ```bash
-cp www/app/.env.example www/app/.env
+docker-compose stop
 ```
 
-(Windows PowerShell: `copy www\app\.env.example www\app\.env`)
+### Stopping and Removing Containers
 
-Lalu edit `www/app/.env` sesuai database yang kamu pilih.
-
-**Jika pakai PostgreSQL:**
-
-```env
-DB_CONNECTION=pgsql
-DB_HOST=postgres
-DB_PORT=5432
-DB_DATABASE=local_db
-DB_USERNAME=postgres
-DB_PASSWORD=postgres
-```
-
-**Jika pakai MySQL:**
-
-```env
-DB_CONNECTION=mysql
-DB_HOST=mysql
-DB_PORT=3306
-DB_DATABASE=local_db
-DB_USERNAME=admin
-DB_PASSWORD=admin
-```
-
-> ⚠️ `DB_HOST` diisi **nama container** (`postgres` atau `mysql`), **bukan** `localhost` atau `127.0.0.1`. Laravel jalan di dalam container, jadi "localhost" artinya container PHP itu sendiri, bukan database.
-
-**Jika project memakai Redis:**
-
-```env
-REDIS_HOST=redis
-REDIS_PORT=6379
-REDIS_CLIENT=predis
-```
-
-Ekstensi `phpredis` **tidak** terpasang di image ini, jadi pakai `predis`. Install package-nya kalau belum ada:
+This command stops all containers and removes them. Your data stored in the database volumes will be safe.
 
 ```bash
-docker compose run --rm -w /var/www/html/app composer require predis/predis
+docker-compose down
 ```
 
-### 5.3 Generate app key
+### Stopping and Deleting Everything
+
+⚠️ **Warning**: This command stops and removes the containers AND deletes all database volumes (`redis`, `mysql`,
+`postgres`). Use this only when you want to start completely fresh.
 
 ```bash
-docker compose exec php_fpm php app/artisan key:generate
+docker-compose down -v
 ```
 
-### 5.4 Jalankan migrasi database
+## 🛠️ Running Utility Commands
+
+This setup includes utility containers for running `npm` and `composer` commands without needing to install them on your
+host machine.
+
+### Composer
+
+To run a Composer command (e.g., `install`), use the `-w` flag to specify your project's working directory.
 
 ```bash
-docker compose exec php_fpm php app/artisan migrate
+# Example for a project located in ./www/my-laravel-app
+docker-compose run --rm -w /var/www/html/my-laravel-app composer install
 ```
 
-Tambahkan `--seed` kalau project punya seeder:
+### NPM
+
+Similarly, run npm commands inside your project's front-end directory.
 
 ```bash
-docker compose exec php_fpm php app/artisan migrate --seed
+# Example for a project located in ./www/my-react-app
+docker-compose run --rm -w /var/www/html/my-react-app npm install
 ```
 
-### 5.5 Atur izin folder `storage` dan `bootstrap/cache`
+## 🔌 Service Connection Details
 
-Laravel perlu menulis log, cache, dan session ke dua folder ini. Jalankan tiga perintah berikut supaya izinnya benar dan cache lama dibersihkan:
+Here are the default credentials to connect to the services from your application. The hostname is the name of the
+service defined in `docker-compose.yml`.
+
+| Service    | Hostname   | Port | Username   | Password   | Database   |
+| ---------- | ---------- | ---- | ---------- | ---------- | ---------- |
+| MySQL      | `mysql`    | 3306 | `admin`    | `admin`    | `local_db` |
+| PostgreSQL | `postgres` | 5432 | `postgres` | `postgres` | `local_db` |
+| Redis      | `redis`    | 6379 | -          | -          | -          |
+
+Notes:
 
 ```bash
-docker compose exec -u root php_fpm chown -R www-data:www-data /var/www/html/app/storage /var/www/html/app/bootstrap/cache
-docker compose exec -u root php_fpm chmod -R 775 /var/www/html/app/storage /var/www/html/app/bootstrap/cache
-docker compose exec php_fpm php /var/www/html/app/artisan optimize:clear
+docker-compose run --rm -w /var/www/html composer create-project laravel/laravel app
+
+root /var/www/html/app/public;
+docker-compose restart nginx
+
+docker-compose exec php_fpm chown -R www-data:www-data /var/www/html/app/storage /var/www/html/app/bootstrap/cache
+
+docker-compose exec php_fpm php /var/www/html/app/artisan migrate
 ```
-
-- `chown` menjadikan user `www-data` (user yang menjalankan PHP-FPM) pemilik kedua folder.
-- `chmod -R 775` memberi izin tulis ke pemilik dan grup.
-- `optimize:clear` membersihkan cache konfigurasi, route, dan view.
-
-Langkah ini paling sering dibutuhkan di Linux dan WSL. Kalau nanti muncul error *permission denied* ke `storage/logs/laravel.log`, jalankan lagi tiga perintah ini.
-
-### 5.6 Install dan build frontend (jika project pakai Vite / npm)
-
-```bash
-docker compose run --rm -w /var/www/html/app npm install
-docker compose run --rm -w /var/www/html/app npm run build
-```
-
-### 5.7 Buka di browser
-
-👉 **http://localhost**
-
----
-
-## 6. Perintah Sehari-hari
-
-| Keperluan | Perintah |
-|---|---|
-| Menjalankan semua container | `docker compose up -d` |
-| Menghentikan semua container | `docker compose down` |
-| Melihat status container | `docker compose ps` |
-| Melihat log (semua) | `docker compose logs -f` |
-| Melihat log service tertentu | `docker compose logs -f php_fpm` |
-| Menjalankan perintah artisan | `docker compose exec php_fpm php app/artisan <perintah>` |
-| Masuk ke shell container PHP | `docker compose exec php_fpm sh` |
-| Composer install / require | `docker compose run --rm -w /var/www/html/app composer <perintah>` |
-| npm | `docker compose run --rm -w /var/www/html/app npm <perintah>` |
-| Build ulang image PHP | `docker compose build php_fpm` |
-
-Contoh artisan yang sering dipakai:
-
-```bash
-docker compose exec php_fpm php app/artisan make:model Produk -m
-docker compose exec php_fpm php app/artisan migrate:fresh --seed
-docker compose exec php_fpm php app/artisan optimize:clear
-```
-
----
-
-## 7. Mengakses Database dari Luar (DBeaver / TablePlus / pgAdmin)
-
-Dari aplikasi di laptop kamu (bukan dari Laravel), pakai `localhost`:
-
-| | PostgreSQL | MySQL |
-|---|---|---|
-| Host | `localhost` | `localhost` |
-| Port | `5432` | `3306` |
-| Database | `local_db` | `local_db` |
-| User / Password | sesuai `.env` Docker | sesuai `.env` Docker |
-
----
-
-## 8. Ganti Database (Postgres ↔ MySQL)
-
-1. Matikan container: `docker compose down`
-2. Ubah `DB=` di `.env` Docker
-3. Ubah `DB_CONNECTION`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD` di `www/app/.env` Laravel
-4. Jalankan lagi: `docker compose up -d`
-5. Jalankan ulang `php app/artisan migrate`
-
-Data masing-masing database disimpan terpisah di `db-data/postgres` dan `db-data/mysql`.
-
-## 9. Reset Database
-
-```bash
-docker compose down
-```
-
-Lalu hapus folder `db-data/postgres` (atau `db-data/mysql`), dan jalankan `docker compose up -d` lagi. **Semua data akan hilang.**
-
----
-
-## 10. Troubleshooting
-
-**`docker compose` error: file `docker-compose.yml;docker-compose.postgres.yml` tidak ditemukan (biasanya di Mac / Linux)**
-Pemisah file di `COMPOSE_FILE` berbeda tiap OS. Tambahkan satu baris ini di `.env` Docker, tepat di atas baris `COMPOSE_FILE`:
-```env
-COMPOSE_PATH_SEPARATOR=;
-```
-
-**Port already in use / port is already allocated**
-Ada aplikasi lain yang memakai port tersebut (XAMPP/Laragon di port 80, PostgreSQL/MySQL lokal di 5432/3306). Matikan aplikasi tersebut, lalu `docker compose up -d` lagi.
-
-**Halaman `502 Bad Gateway`**
-Container PHP belum siap atau crash. Cek dengan `docker compose ps` dan `docker compose logs php_fpm`, lalu coba `docker compose restart`.
-
-**Halaman `404` / `File not found`**
-Lokasi project salah. Pastikan file `artisan` ada di `www/app/artisan`, dan folder `public` ada di `www/app/public`.
-
-**`SQLSTATE[HY000] [2002] Connection refused` / `could not translate host name`**
-`DB_HOST` di `www/app/.env` masih `127.0.0.1` / `localhost`. Ganti menjadi `postgres` atau `mysql`. Pastikan juga container database berjalan (`docker compose ps`).
-
-**`Class "Predis\Client" not found` / `Class "Redis" not found`**
-Project memakai Redis tapi belum pakai predis. Ikuti langkah Redis di bagian 5.2.
-
-**`The stream or file "storage/logs/laravel.log" could not be opened` / permission denied (Linux / WSL)**
-Atur ulang pemilik dan izin folder storage dan cache (sama dengan langkah 5.5):
-```bash
-docker compose exec -u root php_fpm chown -R www-data:www-data /var/www/html/app/storage /var/www/html/app/bootstrap/cache
-docker compose exec -u root php_fpm chmod -R 775 /var/www/html/app/storage /var/www/html/app/bootstrap/cache
-docker compose exec php_fpm php /var/www/html/app/artisan optimize:clear
-```
-
-**`Vite manifest not found`**
-Frontend belum di-build. Jalankan langkah 5.6.
-
-**Perubahan di `Dockerfile` / `php.ini` tidak berpengaruh**
-Build ulang image: `docker compose up -d --build`.
-
-**Halaman terasa lambat**
-Xdebug aktif terus di setup ini. Itu normal untuk debugging, tapi kalau terasa berat, tanyakan ke dosen / asisten cara menonaktifkannya.
-
----
-
-## Catatan
-
-- Jangan commit isi folder `db-data/` dan `redis-data/` ke Git.
-- Jangan menjalankan `docker compose down -v` kalau tidak ingin kehilangan data volume.
-- Kalau mentok, sertakan output dari `docker compose ps` dan `docker compose logs` saat bertanya.
